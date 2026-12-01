@@ -1,5 +1,6 @@
 import html
 import os
+import queue
 import random
 import time
 from typing import List
@@ -13,6 +14,7 @@ import argument_handler as argh
 import bad_practise_global as bpg
 import custom_log as l
 import file_walker
+import image_index_cache
 
 
 # Hand-maintained; keep in sync with the Shortcuts table in readme.md.
@@ -37,6 +39,7 @@ KEYMAP = [
     ("r", "reverse the current order"),
     ("e", "sort by date (new to old)"),
     ("d", "sort by date (old to new)"),
+    ("u", "rescan the folder and rebuild the image index"),
     None,
     ("p", "toggle play/pause"),
     ("t", "pomodoro mode, delay increased to 25 minutes"),
@@ -123,10 +126,19 @@ class ImageWidget(QWidget):
         # self._set_image(self._current_index)
         self._layout.addWidget(self._image_label)
         self.setLayout(self._layout)
+        # index refresh: a background scan posts messages to this queue,
+        # and the timer applies them on the GUI thread
+        self._refresh_queue = None
+        self._refresh_is_full = False
+        self._index_poll = QTimer()
+        self._index_poll.setInterval(300)
+        self._index_poll.timeout.connect(self._drain_index_refresh)
+
         self.initialize_images()
         if bpg.shuffle_from_start:
             self.image_shuffle()
         self._set_start_image()
+        self.start_index_refresh()
 
     def _set_start_image(self):
         self.start_image = argh.get_start_image_path()
@@ -183,7 +195,7 @@ class ImageWidget(QWidget):
 
     def reverse_sort(self):
         l.log("reversing current sort")
-        print(self._current_index)
+        l.log("current index: " + str(self._current_index))
         current_image_path = self._all_images[self._current_index]
         self._all_images.reverse()
         self._current_index = self.get_index_from_image_path(current_image_path)
@@ -198,14 +210,80 @@ class ImageWidget(QWidget):
             self.image_shuffle()
             self._set_image(0)
 
+    def _index(self) -> image_index_cache.ImageIndex:
+        return image_index_cache.get_index(argh.get_path())
+
+    def start_index_refresh(self, full: bool = False) -> bool:
+        """Compare the image index with the folder in the background.
+        full=True lists every folder and reads every file's date again."""
+        if self._refresh_queue is not None:
+            return False
+        l.log("index refresh started, full: " + str(full))
+        self._refresh_is_full = full
+        self._refresh_queue = image_index_cache.start_refresh(
+            self._index(), full)
+        self._index_poll.start()
+        return True
+
+    def _drain_index_refresh(self):
+        while self._refresh_queue is not None:
+            try:
+                message = self._refresh_queue.get_nowait()
+            except queue.Empty:
+                return
+            kind = self._index().apply(message)
+            if kind == "structure":
+                self._merge_image_list()
+            elif kind == "done":
+                self._finish_index_refresh()
+                if self._refresh_is_full:
+                    self.flash_toast("rescan done: {} images".format(
+                        len(self._all_images)))
+            elif kind == "error":
+                l.log("index refresh failed: " + str(message[1]))
+                self._finish_index_refresh()
+                if self._refresh_is_full:
+                    self.flash_toast("rescan failed")
+
+    def _finish_index_refresh(self):
+        self._refresh_queue = None
+        self._index_poll.stop()
+
+    def _merge_image_list(self):
+        """Bring the list in line with the index after a refresh. Images that
+        are gone leave the list, new ones go to the end, and the order and
+        the image on screen stay as they are."""
+        new_list = file_walker.walk(file_walker.get_mode())
+        new_set = set(new_list)
+        old_set = set(self._all_images)
+        added = [image for image in new_list if image not in old_set]
+        removed = len(old_set - new_set)
+        if not added and not removed:
+            return
+        current = None
+        if self._all_images:
+            current = self._all_images[self._current_index]
+        self._all_images = [image for image in self._all_images
+                            if image in new_set] + added
+        l.log("index refresh: {} added, {} removed".format(
+            len(added), removed))
+        if current in new_set:
+            self._current_index = self._all_images.index(current)
+        elif self._all_images:
+            self._set_image(self._current_index)
+        self.flash_toast("+{} / -{} images".format(len(added), removed))
+
     def sort_by_date(self, reverse_sort: bool = False):
         l.log("sorting images by date")
-        print(self._current_index)
+        l.log("current index: " + str(self._current_index))
         current_image_path = self._all_images[self._current_index]
         self.initialize_images(mode=file_walker.get_mode(),
                                current_image_path=current_image_path,
                                to_sort=True,
                                reverse_sort=reverse_sort)
+        missing = self._index().missing_dates()
+        if missing:
+            self.flash_toast("dates still loading: {} left".format(missing))
 
     def image_next(self, step: int = 1):
         l.log("next")
@@ -224,8 +302,10 @@ class ImageWidget(QWidget):
 
     def image_delete(self):
         l.log("delete: " + self._all_images[self._current_index])
-        send2trash(self._all_images[self._current_index])
-        self._all_images.remove(self._all_images[self._current_index])
+        image_path = self._all_images[self._current_index]
+        send2trash(image_path)
+        self._all_images.remove(image_path)
+        self._index().forget(image_path)
         self._set_image(self._current_index)
 
     def _set_image(self, index):
@@ -236,9 +316,29 @@ class ImageWidget(QWidget):
         self._current_index = index
         l.log("setting image")
         self._original_pixmap = QPixmap(self._all_images[self._current_index])
-        print("image: ", self._original_pixmap.width(), self._original_pixmap.height())
+        while self._original_pixmap.isNull() and self._drop_if_gone(
+                self._all_images[self._current_index]):
+            if not self._all_images:
+                return
+            if self._current_index > len(self._all_images) - 1:
+                self._current_index = 0
+            self._original_pixmap = QPixmap(
+                self._all_images[self._current_index])
+        l.log("image: {} {}".format(self._original_pixmap.width(),
+                                    self._original_pixmap.height()))
         self._scale_and_display_image()
         self.set_title(self._all_images[self._current_index])
+
+    def _drop_if_gone(self, image_path: str) -> bool:
+        """Remove image_path from the list and the index when the file no
+        longer exists. Nothing is removed while the root folder itself is
+        unreachable, so an unmounted share does not empty the index."""
+        if not os.path.isdir(argh.get_path()) or os.path.exists(image_path):
+            return False
+        l.log("image is gone, dropping it: " + image_path)
+        self._all_images.remove(image_path)
+        self._index().forget(image_path)
+        return True
 
     def _scale_and_display_image(self):
         if self._original_pixmap and not self._original_pixmap.isNull():
@@ -269,11 +369,10 @@ class ImageWidget(QWidget):
 
     @Slot()
     def _browse_event(self):
-        print(os.path.dirname(self.get_current_image_path_str()))
         arguments: str = os.path.dirname(
             self.get_current_image_path_str())
         url_path = QUrl.fromLocalFile(arguments)
-        print(url_path)
+        l.log("opening folder: " + url_path.toString())
         QDesktopServices.openUrl(url_path)
 
     def set_title(self, image_path):
@@ -345,6 +444,12 @@ class ImageWidget(QWidget):
             self.sort_by_date()
         elif key == Qt.Key_E:
             self.sort_by_date(reverse_sort=True)
+        elif key == Qt.Key_U:
+            l.log("Key U / rescan folder")
+            if self.start_index_refresh(full=True):
+                self.flash_toast("rescanning")
+            else:
+                self.flash_toast("scan already running")
         elif key == Qt.Key_3:
             l.log("Key 3 / Reset all")
             self.reset_all()
@@ -359,19 +464,19 @@ class ImageWidget(QWidget):
             l.log("equal pressed")
             self.increase_timer()
         elif key == Qt.Key_Plus:
-            print("+ pressed")
+            l.log("+ pressed")
             self.increase_timer(10)
         elif key == Qt.Key_Minus:
-            print("dash pressed")
+            l.log("dash pressed")
             self.decrease_timer()
         elif key == Qt.Key_Underscore:
-            print("- pressed")
+            l.log("- pressed")
             self.decrease_timer(10)
         elif key == Qt.Key_Y:
-            print("Y pressed")
+            l.log("Y pressed")
             self.decrease_timer(bpg.max_pause_secs)
         elif key == Qt.Key_T:
-            print("T pressed")
+            l.log("T pressed")
             self.increase_timer(bpg.max_pause_secs)
         elif key == Qt.Key_Question:
             l.log("? pressed / show keymap")

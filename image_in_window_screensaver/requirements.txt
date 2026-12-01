@@ -1,6 +1,6 @@
 packaging==21.3
 pyparsing==3.0.9
-PySide2==5.15.2.1
-QtPy==2.2.0
+PySide6-Essentials==6.12.0
+QtPy==2.4.3
 Send2Trash==1.8.0
-shiboken2==5.15.2.1
+shiboken6==6.12.0

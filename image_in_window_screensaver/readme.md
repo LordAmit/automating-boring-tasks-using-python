@@ -28,7 +28,7 @@ For example:
 
 So, it is assumed that `somerandomfolder` will contain two directories, landscape and portrait. These directories will include images which are landscape and portrait aligned, respectively. I use [this](https://github.com/LordAmit/automating-boring-tasks-using-python/tree/master/image_sort_landscape_portrait/src) for automatic sorting of images.
 
-So, that's the only step of setup. The acceptable image formats are bmp, png and jpg/jpeg. It is assumed that the image files are with proper extensions. This program will crawl through the folders, will create a list in memory that contains images. You can perform other actions by using keyboard. For example, pressing `p` will toggle slideshow (in current window mode).
+So, that's the only step of setup. The acceptable image formats are bmp, png and jpg/jpeg. It is assumed that the image files are with proper extensions. This program will crawl through the folders, will create a list in memory that contains images. The list is also saved as an index file in your temp folder, so the next start does not crawl the folders again (see Image index below). You can perform other actions by using keyboard. For example, pressing `p` will toggle slideshow (in current window mode).
 
 ## Shortcuts
 
@@ -51,6 +51,7 @@ So, that's the only step of setup. The acceptable image formats are bmp, png and
 - `r` = reverse the current order
 - `e` = sort by date (new to old)
 - `d` = sort by date (old to new)
+- `u` = rescan the folder and rebuild the image index
 
 - `p` = toggle play/pause
 - `t` = pomodoro time mode, delay increased to 25 minutes
@@ -64,5 +65,24 @@ Changing the delay shows the new value briefly at the bottom of the window; `p` 
 
 - `?` = show the keymap as an overlay
 - `Esc` = hide the keymap
+
+## Install as a macOS app
+
+`runme.sh` holds the command line for this machine (Python, `--path`, `--start_image`). Edit it first, then:
+
+```sh
+make install
+```
+
+This builds `Image Viewer.app` in `/Applications`. The app only runs `runme.sh`, so a later edit of `runme.sh` needs no new install. The first start asks for permission to read network volumes if `--path` is on a share. `make uninstall` removes the app; `make install INSTALL_DIR=~/Desktop` builds it somewhere else.
+
+## Image index
+
+Crawling a big folder on a network share takes a long time, so the viewer keeps an index of the images (path, modified date, size) in a JSON file under `$TMPDIR/image_in_window_screensaver/`, one file per `--path`. `$TMPDIR` is your user's own temp folder; macOS clears it by itself (on restart, and files left unused for some days), so the index is not kept forever. After it has been cleared, the next start crawls the folder again.
+
+- The first start on a folder crawls it as before and writes the index. The modified dates are then read in the background; until that finishes, `e` and `d` show how many dates are left.
+- Later starts read the index and open at once. In the background the viewer checks each folder's modified date and lists again only the folders that changed, then adds new images to the end of the list and removes the ones that are gone.
+- A file edited in place keeps its old date in the index. Press `u` to list every folder and read every date again.
+- To start from nothing, delete the JSON file.
 
 That's all folks!

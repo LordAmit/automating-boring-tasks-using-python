@@ -1,16 +1,16 @@
 import os
 
 from qtpy.QtWidgets import (QMainWindow, QApplication, QSizePolicy, QWidget)
-from PySide2.QtGui import QResizeEvent, QKeyEvent, QDesktopServices
-from PySide2.QtCore import QSize, Slot, QUrl
+from qtpy.QtGui import QResizeEvent, QKeyEvent, QDesktopServices
+from qtpy.QtCore import QSize, Slot, QUrl
 import bad_practise_global as bpg
 import custom_log as l
-from PySide2.QtCore import Qt
+from qtpy.QtCore import Qt
 # from main_level_widget import MainWidget
 from image_widget import ImageWidget
 
 if __name__ == '__main__':
-    # l.disable()
+    l.disable()
     import sys
 
     app = QApplication(sys.argv)

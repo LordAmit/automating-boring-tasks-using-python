@@ -34,10 +34,10 @@ under Open Questions, not silently fixed.
 
 ## Tech Stack
 
-- Python 3.11 (PySide2 5.15.x has no wheels for 3.12+; the machine's default
-  `python3` is 3.14, so a pinned venv is required)
-- `qtpy` 2.2.0 over `PySide2` 5.15.2.1 (all widget code imports `qtpy`,
-  except `main_window.py` which still imports `PySide2` directly)
+- Python 3.11 in a pinned venv (the machine's default `python3` is 3.14)
+- `qtpy` 2.4.3 over `PySide6-Essentials` 6.12.0 (all code imports Qt
+  through `qtpy`). Changed from `PySide2` 5.15.2.1 on 2026-12-01 because
+  PySide2 has no wheel for Apple Silicon.
 - `Send2Trash` 1.8.0 for recoverable delete
 - `unittest` from the standard library for tests
 - `compress_images.py` shells out to ImageMagick `convert` and `mv`
@@ -46,9 +46,9 @@ Pinned versions are in `requirements.txt`.
 
 ## Commands
 
-All commands run from `image_in_window_screensaver/`. There is no venv in the
-tree today; create one first. None of these were executed while writing this
-spec because Qt is not installed on this machine yet.
+All commands run from `image_in_window_screensaver/`. The venv is not in
+git; create it first. On 2026-12-01 the setup, run and test commands were
+executed on the owner's arm64 Mac (run: headless, on a local demo folder).
 
 ```sh
 # one-time setup
@@ -61,13 +61,18 @@ uv pip install --python .venv/bin/python -r requirements.txt
 # tests (headless Qt)
 QT_QPA_PLATFORM=offscreen .venv/bin/python -m unittest discover -s tests -t . -v
 
+# install as a macOS app: builds "Image Viewer.app" in /Applications; the
+# app runs runme.sh. `make uninstall` removes it.
+make install
+
 # compress oversized images (requires ImageMagick)
 .venv/bin/python compress_images.py --path <folder>/landscape/ --backup <backup_folder>/
 ```
 
-There is no build step and no configured linter. `runme.sh` and
-`compressme.sh` hardcode `/Users/amitseal/...` paths that do not exist on this
-machine; treat them as personal launchers, not as the documented commands.
+There is no build step and no configured linter. `runme.sh` is the owner's
+personal launcher: it holds the absolute paths and the `--path` of this
+machine, and the installed app starts the viewer through it. `compressme.sh`
+hardcodes `/Users/amitseal/...` paths that do not exist on this machine.
 
 ## Project Structure
 
@@ -77,13 +82,17 @@ image_in_window_screensaver/
   tasks/                  -> plan.md and todo.md once the spec is approved
   main_window.py          -> entry point; creates QApplication and ImageWidget
   image_widget.py         -> ImageWidget: list state, key handling, timer, display
-  file_walker.py          -> walk(): collects image paths, filters, sorts
+  file_walker.py          -> walk(): reads image paths from the index, filters, sorts
+  image_index_cache.py    -> on-disk index of image paths, dates and sizes; background refresh
   argument_handler.py     -> argparse wrapper with lazy module-level cache
   bad_practise_global.py  -> mutable module globals: pause bounds, autoplay, shuffle
   custom_log.py           -> thin logging.debug wrapper
   compress_images.py      -> companion CLI: compress + back up images over 5 MB
   main_level_widget.py    -> fully commented out, unused
   top_level_widget.py     -> fully commented out, unused
+  Makefile                -> `make install` / `make uninstall` for the macOS app
+  macos_app/Info.plist    -> template for the app bundle built by `make install`
+  runme.sh                -> owner's launcher; the installed app runs it
   tests/                  -> unittest cases; one module per source module
   readme.md               -> user-facing docs and the keyboard map
 ```
@@ -106,13 +115,16 @@ def image_next(self, step: int = 1) -> None:
 
 Conventions to keep:
 
-- Import Qt through `qtpy`, never `PySide2` directly, so the binding can be
+- Import Qt through `qtpy`, never a binding such as `PySide6` directly, so the binding can be
   swapped without touching widget code.
 - Keyboard bindings live only in `ImageWidget.keyReleaseEvent`; the readme
   Shortcuts table must match it one for one.
 - Image list state (`_all_images`, `_current_index`, `_shuffle_start_index`)
   is owned by `ImageWidget`; `file_walker` is stateless apart from
   `current_mode`.
+- Only `image_index_cache` lists folders or reads file dates and sizes, and
+  it imports no Qt. Its scan thread never touches an `ImageIndex`; results
+  reach the GUI thread through a queue and are applied there.
 - No `print` for diagnostics; use `l.log`.
 
 ## Testing Strategy
@@ -128,9 +140,11 @@ Conventions to keep:
   clicking.
 - Coverage target: every public method on `ImageWidget` and every branch of
   `file_walker.walk` has at least one test. No numeric threshold is enforced.
-- Test modules are named after the module under test. The existing
-  `tests/test_file_walker.py` actually tests `ImageWidget` and should be
-  renamed as part of the first task.
+- Test modules are named after the module under test. (The widget tests
+  that used to sit in `tests/test_file_walker.py` moved to
+  `tests/test_image_widget.py` on 2026-12-01.)
+- Tests that build an index set `image_index_cache.cache_dir` to a folder
+  of their own, so no test writes to the real index location.
 
 ## Boundaries
 
@@ -138,7 +152,7 @@ Conventions to keep:
   Shortcuts in sync with `keyReleaseEvent`; use `send2trash`, never
   `os.remove`, for user images; create temp folders for tests instead of
   touching `~/Pictures`.
-- Ask first: swapping PySide2 for PySide6; adding or removing a dependency;
+- Ask first: swapping the Qt binding; adding or removing a dependency;
   changing any existing key binding; changing default pause, autoplay or
   shuffle settings; deleting the two commented-out widget files.
 - Never: run `compress_images.py` or any delete path against a real photo
@@ -208,6 +222,62 @@ Acceptance criteria:
    slideshow timer.
 4. The toast stays bottom center after a resize or fullscreen toggle.
 
+## Feature: image index cache (approved 2026-12-01)
+
+Reason: on a network share the folder walk and the per-file date reads are
+slow. Measured on the owner's NAS over SMB with 14,394 images in one folder:
+about 15 s for one walk (the same on a second walk) and about 196 s to read
+every file's modified time. Before this feature the walk ran on start and on
+every `1`, `2`, `3`, `e` and `d`, and `e` and `d` also read every date.
+
+The viewer keeps an index of the images under `--path` in one JSON file per
+root, on the local disk at
+`$TMPDIR/image_in_window_screensaver/<folder name>-<hash of path>.json`
+(`tempfile.gettempdir()`, the user's own temp folder). The owner chose this
+location on 2026-12-01 so that the index is not kept for an unlimited time:
+the operating system clears that folder by itself, and the next start then
+builds the index again as in criterion 1.
+The file holds each folder's modified time and, per image, the relative
+path, modified time and size. One file covers `landscape/` and `portrait/`;
+`1` and `2` filter by the start of the relative path.
+
+Acceptance criteria:
+
+1. With no index file, start lists the tree once (names only), shows the
+   first image, and writes the index. Dates and sizes are then read in a
+   background thread and saved every 1000 files, so a run that is closed
+   early continues from the saved part on the next start.
+2. With an index file, start lists no folder before the first image is
+   shown, and `1`, `2`, `3`, `e`, `d` list no folder and read no file date.
+3. After every start a background refresh compares each indexed folder's
+   modified time with the disk and lists only the folders that changed. New
+   images are added to the end of the current list, images that are gone are
+   removed, and the order and the image on screen are kept. A toast shows
+   the counts when anything changed.
+4. `u` runs a full rescan in the background: every folder is listed and
+   every date read again. A toast shows `rescanning` and, at the end, the
+   image count. A second `u` while a scan runs starts nothing.
+5. `Delete` removes the image from the index as well as from the list.
+6. An image that fails to load because its file no longer exists is dropped
+   from the list and the index, and the next image is shown.
+7. When the root folder cannot be reached (share not mounted), no refresh,
+   rescan or failed load removes anything from the index.
+8. `e` or `d` pressed while dates are still being read sorts with what is
+   recorded (files without a date sort as oldest) and shows how many dates
+   are left.
+9. An index file that cannot be read, or has another format version, is
+   rebuilt as in criterion 1.
+10. The paths returned by `file_walker.walk` are the same strings as before
+    the feature, so `--start_image` and `--ignore` keep working.
+
+Known limit: a file edited in place does not change its folder's modified
+time, so its recorded date stays as it was until `u` is pressed.
+
+Out of scope: a progress bar for scans, the viewer's own expiry of index
+files (left to the operating system's temp cleanup), an index
+per filter mode, handling of an empty filtered list (for example `1` on an
+empty `landscape/`), reading dates in bulk from the share.
+
 ## Open Questions
 
 Discrepancies found while reading the code. Each needs a decision before it
@@ -218,12 +288,16 @@ becomes a task.
 2. Resolved 2026-10-17: `0` documented in readme Shortcuts next to `b`.
 3. Resolved 2026-10-17: `--start_image` is a home image, and `1` and `2`
    jumping to it is intended. No code change (see success criterion 7).
-4. Decided 2026-10-17, deferred to tasks/todo.md: move the `dir_path`
-   default to `None` and resolve it inside `walk`.
-5. Decided 2026-10-17, in tasks/todo.md: switch to `os.path.join`.
-6. Deferred 2026-10-17 to tasks/todo.md: decide PySide2 on 3.11 vs
-   PySide6. Until then the Tech Stack section stands.
-7. Decided 2026-10-17, in tasks/todo.md: drop the direct `PySide2` imports
-   in `main_window.py`.
+4. Done 2026-12-01 with the image index cache: the `dir_path` default is
+   `None` and is resolved inside `walk`.
+5. Done 2026-12-01 with the image index cache: `walk` filters indexed
+   relative paths by the mode prefix, so `--path` works with or without a
+   trailing slash.
+6. Decided 2026-12-01: PySide6, through `qtpy`. See Tech Stack.
+7. Done 2026-12-01: `main_window.py` imports Qt through `qtpy` only.
 8. Resolved 2026-10-17: `compress_images.py` is out of scope for this spec
    and gets its own co-located `SPEC-compress-images.md` (in tasks/todo.md).
+9. Resolved 2026-12-01: `PySide2==5.15.2.1` has no wheel for Apple Silicon
+   (only `macosx_10_13_intel` and `manylinux1_x86_64`), so the pinned
+   requirements could not be installed on the owner's arm64 Mac. The
+   requirements now pin PySide6 (question 6).

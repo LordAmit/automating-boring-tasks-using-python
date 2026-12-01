@@ -4,6 +4,7 @@ from typing import List
 import custom_log as c_log
 import os
 import argument_handler as argh
+import image_index_cache
 
 current_mode = None
 
@@ -13,11 +14,12 @@ def get_mode():
 
 
 def walk(mode=None, is_sorted: bool = False,
-         reverse_sort: bool = False, dir_path: str = argh.get_path(),
+         reverse_sort: bool = False, dir_path: str = None,
          increasing_size_sort: bool = False) -> List:
     """
-    walks through a path to return list of absolute path of images with png or
-    jpg extensions
+    returns list of absolute path of images with png, bmp or jpg extensions
+    under a path. The list comes from the on-disk index kept by
+    image_index_cache, so the folder itself is listed only on the first run.
     :param increasing_size_sort:
     :param reverse_sort: allows sorting in reverse
     :param is_sorted: can sort based on time-date
@@ -26,12 +28,10 @@ def walk(mode=None, is_sorted: bool = False,
     to argument
     :return: List of string path of images
     """
-    image_paths = []
-    # path: str = argh.get_path()
     global current_mode
     current_mode = mode
-    if mode:
-        dir_path += mode
+    if dir_path is None:
+        dir_path = argh.get_path()
     c_log.log(dir_path)
     ignore: str = argh.get_ignore_word()
     c_log.log("checking path integrity")
@@ -40,26 +40,19 @@ def walk(mode=None, is_sorted: bool = False,
     else:
         c_log.log("path does not exist")
         exit()
-    # l.disable()
-    for folderName, sub_folders, filenames in os.walk(dir_path):
-        for filename in filenames:
-            if (filename.endswith('jpg') or
-                    filename.endswith('.png') or
-                    filename.endswith('.bmp') or
-                    filename.endswith('.jpeg')):
-                file_path = os.path.join(folderName, filename)
-
-                # l.log([file_path, filename])
-                if ignore and is_exclude_image(file_path, ignore):
-                    continue
-                image_paths.append(file_path)
+    prefix = mode.strip("/") + "/" if mode else ""
+    entries = image_index_cache.get_index(dir_path).entries(prefix)
+    if ignore:
+        entries = [entry for entry in entries
+                   if not is_exclude_image(entry[0], ignore)]
+    # A file whose date or size has not been read yet sorts as 0.
     if is_sorted:
-        image_paths = sorted(image_paths, key=os.path.getmtime)
+        entries.sort(key=lambda entry: entry[1] or 0)
     if reverse_sort:
-        image_paths = sorted(image_paths, key=os.path.getmtime, reverse=True)
+        entries.sort(key=lambda entry: entry[1] or 0, reverse=True)
     if increasing_size_sort:
-        image_paths = sorted(image_paths, key=os.path.getsize, reverse=True)
-    return image_paths
+        entries.sort(key=lambda entry: entry[2] or 0, reverse=True)
+    return [entry[0] for entry in entries]
 
 
 def is_exclude_image(image_path: str, ignore_word: str) -> bool:
