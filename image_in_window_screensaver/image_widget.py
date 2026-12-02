@@ -73,6 +73,8 @@ class ImageWidget(QWidget):
         self.default_title = "Amit's Image Viewer"
         QWidget.__init__(self)
         self._layout = QVBoxLayout()
+        # no margin, so the image reaches the edges of the window
+        self._layout.setContentsMargins(0, 0, 0, 0)
         self._image_label = QLabel(self)
         self._image_label.setSizePolicy(QSizePolicy.Ignored,
                                         QSizePolicy.Ignored)

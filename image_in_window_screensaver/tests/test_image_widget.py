@@ -105,6 +105,13 @@ class TestImageWidgetIndex(TestCase):
     def index(self) -> iic.ImageIndex:
         return iic.get_index(self.root)
 
+    def test_image_area_reaches_the_edges_of_the_window(self):
+        widget = self.new_widget()
+        widget.resize(400, 300)
+        widget._layout.activate()
+
+        self.assertEqual(widget._image_label.geometry(), widget.rect())
+
     def test_first_start_writes_the_index_and_reads_dates_after(self):
         widget = self.new_widget()
 
