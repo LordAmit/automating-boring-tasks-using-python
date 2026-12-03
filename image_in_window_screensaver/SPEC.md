@@ -56,7 +56,7 @@ uv venv --python 3.11 .venv
 uv pip install --python .venv/bin/python -r requirements.txt
 
 # run
-.venv/bin/python main_window.py --path ~/Pictures/somefolder/ [--start_image <file>] [--ignore word1,word2]
+.venv/bin/python main_window.py --path ~/Pictures/somefolder/ [--start_image <file>] [--ignore word1,word2] [--mount_url smb://server/share]
 
 # tests (headless Qt)
 QT_QPA_PLATFORM=offscreen .venv/bin/python -m unittest discover -s tests -t . -v
@@ -80,7 +80,9 @@ hardcodes `/Users/amitseal/...` paths that do not exist on this machine.
 image_in_window_screensaver/
   SPEC.md                 -> this file (co-located spec)
   tasks/                  -> plan.md and todo.md once the spec is approved
-  main_window.py          -> entry point; creates QApplication and ImageWidget
+  main_window.py          -> entry point; creates QApplication, checks --path, creates ImageWidget
+  mount_prompt.py         -> start-up dialog when --path cannot be reached: Mount / Retry / Quit
+  share_mounter.py        -> mounts the share given by --mount_url and waits for the folder; no Qt
   image_widget.py         -> ImageWidget: list state, key handling, timer, display
   file_walker.py          -> walk(): reads image paths from the index, filters, sorts
   image_index_cache.py    -> on-disk index of image paths, dates and sizes; background refresh
@@ -277,6 +279,44 @@ Out of scope: a progress bar for scans, the viewer's own expiry of index
 files (left to the operating system's temp cleanup), an index
 per filter mode, handling of an empty filtered list (for example `1` on an
 empty `landscape/`), reading dates in bulk from the share.
+
+## Feature: mount prompt (approved 2026-12-02)
+
+Reason: the owner's share is not mounted automatically. Before this feature
+a start with the share not mounted ended the program without any message,
+because `file_walker.walk` called `exit()` when `--path` did not exist.
+
+`--mount_url` holds the address of the share that `--path` is on, for
+example `smb://server/share`. The owner's `runme.sh` passes it.
+
+Acceptance criteria:
+
+1. When `--path` is a folder at start, no dialog is shown and the viewer
+   opens as before.
+2. When `--path` is not a folder at start, a dialog is shown before the
+   viewer window. It states that the image folder cannot be reached, shows
+   the path, and asks whether to mount the `--mount_url` address. Its
+   buttons are `Mount` and `Quit`.
+3. `Mount` runs the macOS `mount volume` command on the address and shows a
+   busy window while it runs. When `--path` becomes a folder, the viewer
+   opens.
+4. When the mount command fails, or `--path` is not a folder 30 seconds
+   after `Mount` was pressed, the dialog is shown again with the reason, and
+   its buttons are `Retry` and `Quit`. `Retry` mounts again, unless the
+   folder has appeared in the meantime; then the viewer opens.
+5. `Quit` ends the program with exit code 1.
+6. Without `--mount_url` the dialog has `Quit` only and names the
+   `--mount_url` argument.
+7. `file_walker.walk` never ends the program. For a folder that cannot be
+   reached it returns what the saved index holds, which is an empty list
+   when there is no index.
+
+Known limit: after the 30 seconds the mount command is left running, since
+the user may still be typing the share's password. Not checked by a test:
+a mount of a real share; the tests replace the mount command.
+
+Out of scope: mounting when the share goes away while the viewer is open,
+storing a password, mount commands for other operating systems.
 
 ## Open Questions
 

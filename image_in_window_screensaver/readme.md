@@ -74,7 +74,17 @@ Changing the delay shows the new value briefly at the bottom of the window; `p` 
 make install
 ```
 
-This builds `Image Viewer.app` in `/Applications`. The app only runs `runme.sh`, so a later edit of `runme.sh` needs no new install. The first start asks for permission to read network volumes if `--path` is on a share. `make uninstall` removes the app; `make install INSTALL_DIR=~/Desktop` builds it somewhere else.
+This builds `Image Viewer.app` in `/Applications`. The app only runs `runme.sh`, so a later edit of `runme.sh` needs no new install. The first start asks for permission to read network volumes if `--path` is on a share. If the share is not mounted, see "Share not mounted" below. `make uninstall` removes the app; `make install INSTALL_DIR=~/Desktop` builds it somewhere else.
+
+## Share not mounted
+
+If the folder given by `--path` cannot be reached at start, the viewer shows a dialog with the path instead of closing. Give the share's address with `--mount_url`, for example `--mount_url smb://server/share`, and the dialog offers to mount it:
+
+- `Mount` mounts the share (macOS may ask for the password) and opens the viewer when the folder appears.
+- If the mount fails, or the folder has not appeared after 30 seconds, the dialog comes back with the reason and a `Retry` button.
+- `Quit` closes the viewer.
+
+Without `--mount_url` the dialog has `Quit` only.
 
 ## Image index
 

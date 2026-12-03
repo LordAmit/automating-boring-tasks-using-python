@@ -106,3 +106,7 @@ class TestWalk(TestCase):
         # the words match anywhere in the full path, so they are file names
         argh._ignore_keyword = "old.jpg,tall.jpeg"
         self.assertEqual(file_walker.walk(dir_path=self.root), [self.new])
+
+    def test_folder_that_cannot_be_reached_does_not_end_the_program(self):
+        missing = os.path.join(self.base, "not_mounted")
+        self.assertEqual(file_walker.walk(dir_path=missing), [])

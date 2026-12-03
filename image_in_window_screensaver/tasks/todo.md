@@ -46,6 +46,11 @@ Spec: ../SPEC.md (status: draft, awaiting approval)
   - Verify: test command in SPEC.md; 37 tests pass in `.venv` (PySide6 6.12 + qtpy 2.4.3)
   - Manual check pending: run the viewer on the NAS folder, close it, start it again and confirm the window opens at once; press `1`, `2`, `3`, `e`, `d`, `u`
   - Files: image_index_cache.py, file_walker.py, image_widget.py, readme.md, tests/
+- [x] Task: mount prompt at start when `--path` cannot be reached (SPEC.md "Feature: mount prompt")
+  - Acceptance: see spec section criteria 1 to 7
+  - Verify: test command in SPEC.md; 60 tests pass in `.venv` on 2026-12-02. The real mount command returned its error text for a host that does not exist.
+  - Manual check done 2026-12-02 by the owner: started the viewer with the share not mounted, pressed `Mount`, the viewer opened on the start image
+  - Files: mount_prompt.py, share_mounter.py, main_window.py, argument_handler.py, file_walker.py, runme.sh, readme.md, tests/
 
 ## To measure
 

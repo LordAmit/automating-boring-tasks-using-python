@@ -34,12 +34,11 @@ def walk(mode=None, is_sorted: bool = False,
         dir_path = argh.get_path()
     c_log.log(dir_path)
     ignore: str = argh.get_ignore_word()
-    c_log.log("checking path integrity")
-    if path.exists(dir_path):
-        c_log.log([dir_path, "exists"])
-    else:
-        c_log.log("path does not exist")
-        exit()
+    # A folder that cannot be reached (share not mounted) is not an error
+    # here: the list then comes from the saved index. main_window checks the
+    # folder at start and offers to mount it.
+    if not path.exists(dir_path):
+        c_log.log("path does not exist, using the saved index")
     prefix = mode.strip("/") + "/" if mode else ""
     entries = image_index_cache.get_index(dir_path).entries(prefix)
     if ignore:
