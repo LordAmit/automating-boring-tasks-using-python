@@ -86,6 +86,7 @@ image_in_window_screensaver/
   image_widget.py         -> ImageWidget: list state, key handling, timer, display
   file_walker.py          -> walk(): reads image paths from the index, filters, sorts
   image_index_cache.py    -> on-disk index of image paths, dates and sizes; background refresh
+  image_trash.py          -> recoverable delete: system Trash, or a holding folder on volumes without one; no Qt
   argument_handler.py     -> argparse wrapper with lazy module-level cache
   bad_practise_global.py  -> mutable module globals: pause bounds, autoplay, shuffle
   custom_log.py           -> thin logging.debug wrapper
@@ -151,8 +152,8 @@ Conventions to keep:
 ## Boundaries
 
 - Always: run the test command above before committing; keep readme
-  Shortcuts in sync with `keyReleaseEvent`; use `send2trash`, never
-  `os.remove`, for user images; create temp folders for tests instead of
+  Shortcuts in sync with `keyReleaseEvent`; use `image_trash.move_to_trash`,
+  never `os.remove`, for user images; create temp folders for tests instead of
   touching `~/Pictures`.
 - Ask first: swapping the Qt binding; adding or removing a dependency;
   changing any existing key binding; changing default pause, autoplay or
@@ -172,7 +173,8 @@ Conventions to keep:
    every handled key in `keyReleaseEvent` appears in the readme.
 4. Next and previous wrap at both ends without raising `IndexError` for a
    list of length 1, 2 and 50.
-5. `Delete` moves the file to Trash, removes it from the list, and shows the
+5. `Delete` moves the file to Trash (or to the holding folder, see "Feature:
+   holding folder for deleted images"), removes it from the list, and shows the
    next image; the app does not crash when the last remaining image is
    deleted.
 6. Pause interval never leaves the range `[least_pause_secs,
@@ -242,6 +244,11 @@ builds the index again as in criterion 1.
 The file holds each folder's modified time and, per image, the relative
 path, modified time and size. One file covers `landscape/` and `portrait/`;
 `1` and `2` filter by the start of the relative path.
+
+Changed 2026-12-04: only `landscape/` and `portrait/` of the root are
+scanned, with every folder below them. The root's own files and its other
+folders (for example `.viewer_trash/`) are never listed. An image that an
+older index recorded anywhere else is dropped by the next refresh.
 
 Acceptance criteria:
 
@@ -317,6 +324,46 @@ a mount of a real share; the tests replace the mount command.
 
 Out of scope: mounting when the share goes away while the viewer is open,
 storing a password, mount commands for other operating systems.
+
+## Feature: holding folder for deleted images (approved 2026-12-04)
+
+Reason: the owner's images moved to an SMB share, and macOS keeps no Trash
+for that share. `send2trash` raised `OSError: Directory not found` on every
+`Delete`, the error left `keyReleaseEvent`, and the image stayed on disk,
+in the list and on screen.
+
+`image_trash.move_to_trash` first tries the system Trash. When the Trash
+refuses the file, the file is moved to `.viewer_trash/` inside the `--path`
+folder, next to `landscape/` and `portrait/`, under the same path it had
+from `--path`. Example with `--path /Volumes/share/x/`:
+`/Volumes/share/x/landscape/a.jpg` becomes
+`/Volumes/share/x/.viewer_trash/landscape/a.jpg`.
+
+Acceptance criteria:
+
+1. On a volume with a Trash, `Delete` behaves as before and shows no toast.
+2. On a volume without a Trash, `Delete` moves the file to the holding
+   folder, removes it from the list and the index, shows the next image,
+   and shows the toast `moved to .viewer_trash`.
+3. A file already held under the same name is not replaced; the new one
+   gets ` (1)`, ` (2)`, ... before its extension.
+4. The move is an `os.rename` on one volume. The file is never copied and
+   never removed for good.
+5. When the file can be moved to neither place, the toast starts with
+   `could not delete`, and the image stays on disk, in the list, in the
+   index and on screen.
+6. Held images do not come back into the list after a refresh or a `u`
+   rescan, because the index scans only `landscape/` and `portrait/`.
+
+Not checked by a test: a delete on a real share. Checked by hand on
+2026-12-04 with a scratch text file on the owner's share.
+
+Decided by the owner on 2026-12-04: the holding folder is inside `--path`,
+not at the top of the volume, and the index scans the two image folders
+only instead of skipping the holding folder by name.
+
+Out of scope: emptying the holding folder, putting a held image back, a
+size limit on the holding folder. The owner does these by hand.
 
 ## Open Questions
 

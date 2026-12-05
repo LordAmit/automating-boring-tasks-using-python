@@ -9,12 +9,12 @@ from qtpy.QtCore import Qt, Slot, QUrl, QTimer
 from qtpy.QtGui import QPixmap, QMouseEvent, QKeyEvent, QDesktopServices, \
     QKeySequence
 from qtpy.QtWidgets import QWidget, QLabel, QSizePolicy, QVBoxLayout
-from send2trash import send2trash
 import argument_handler as argh
 import bad_practise_global as bpg
 import custom_log as l
 import file_walker
 import image_index_cache
+import image_trash
 
 
 # Hand-maintained; keep in sync with the Shortcuts table in readme.md.
@@ -305,7 +305,15 @@ class ImageWidget(QWidget):
     def image_delete(self):
         l.log("delete: " + self._all_images[self._current_index])
         image_path = self._all_images[self._current_index]
-        send2trash(image_path)
+        try:
+            moved_to = image_trash.move_to_trash(
+                image_path, argh.get_path())
+        except OSError as error:
+            l.log("delete failed: {}".format(error))
+            self.flash_toast("could not delete: {}".format(error))
+            return
+        if moved_to != image_trash.SYSTEM_TRASH:
+            self.flash_toast("moved to " + image_trash.HOLDING_FOLDER_NAME)
         self._all_images.remove(image_path)
         self._index().forget(image_path)
         self._set_image(self._current_index)

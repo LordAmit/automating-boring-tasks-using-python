@@ -51,6 +51,15 @@ Spec: ../SPEC.md (status: draft, awaiting approval)
   - Verify: test command in SPEC.md; 60 tests pass in `.venv` on 2026-12-02. The real mount command returned its error text for a host that does not exist.
   - Manual check done 2026-12-02 by the owner: started the viewer with the share not mounted, pressed `Mount`, the viewer opened on the start image
   - Files: mount_prompt.py, share_mounter.py, main_window.py, argument_handler.py, file_walker.py, runme.sh, readme.md, tests/
+- [x] Task: `Delete` on a volume without a Trash moves the image to a holding folder (SPEC.md "Feature: holding folder for deleted images")
+  - Acceptance: see spec section criteria 1 to 6
+  - Verify: test command in SPEC.md; 70 tests pass in `.venv` on 2026-12-04. `image_trash.move_to_trash` moved a scratch text file on the owner's share from `x/landscape/` to `x/.viewer_trash/landscape/`; the scratch file and the folder were removed afterwards.
+  - Manual check pending: run the viewer on the share, press `fn+delete` on an image, confirm the toast and the file under `/Volumes/personal_folder/x/.viewer_trash/`
+  - Files: image_trash.py, image_widget.py, readme.md, tests/
+- [x] Task: the index scans only `landscape/` and `portrait/` of the root (SPEC.md "Feature: image index cache", change of 2026-12-04)
+  - Acceptance: the root's own files and its other folders are never listed; an older index loses such entries on the next refresh
+  - Verify: test command in SPEC.md; 70 tests pass in `.venv` on 2026-12-04
+  - Files: image_index_cache.py, tests/test_image_index_cache.py
 
 ## To measure
 

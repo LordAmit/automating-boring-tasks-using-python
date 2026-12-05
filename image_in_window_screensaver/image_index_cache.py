@@ -1,4 +1,5 @@
-"""On-disk index of the images under one root folder.
+"""On-disk index of the images in the landscape/ and portrait/ folders of
+one root folder.
 
 Listing a large folder on a network share is slow, and reading each file's
 modified time is slower. This module keeps the image list (relative path,
@@ -26,6 +27,9 @@ from typing import Dict, List, Optional, Tuple
 import custom_log as l
 
 FORMAT_VERSION = 1
+# The only folders of the root that are scanned, with everything below
+# them. The root's own files and its other folders are never listed.
+IMAGE_FOLDERS = ("landscape", "portrait")
 # Dates are posted to the caller in chunks of this many files, so a long
 # first read is saved as it goes.
 DATE_CHUNK = 1000
@@ -86,11 +90,25 @@ def _list_folder(abs_dir: str) -> Tuple[List[str], List[str]]:
     return names, subdirs
 
 
+def _image_folders(root: str) -> List[str]:
+    """The IMAGE_FOLDERS that exist in root. Symlinks are skipped, as in
+    _list_folder."""
+    found = []
+    for name in IMAGE_FOLDERS:
+        path = os.path.join(root, name)
+        if os.path.isdir(path) and not os.path.islink(path):
+            found.append(name)
+    return found
+
+
 def plan_refresh(root: str, folders: Dict[str, float],
                  images: Dict[str, Entry], full: bool = False
                  ) -> Optional[Tuple[Dict[str, float], Dict[str, Entry],
                                      List[str]]]:
     """Compare the recorded folders and images with the disk.
+
+    Only the IMAGE_FOLDERS of root are scanned. An image recorded anywhere
+    else by an older index is dropped.
 
     Returns (folders, images, to_read): the new folder and image tables, and
     the relative paths whose date and size still have to be read. Returns
@@ -123,7 +141,9 @@ def plan_refresh(root: str, folders: Dict[str, float],
             # Read the folder's time before listing it, so a file added
             # during the listing changes the time for the next refresh.
             mtime = os.stat(abs_dir).st_mtime
-            if full or folders.get(rel_dir) != mtime:
+            if rel_dir == "":
+                names, subdirs = [], _image_folders(root)
+            elif full or folders.get(rel_dir) != mtime:
                 names, subdirs = _list_folder(abs_dir)
             else:
                 names, subdirs = list(known), children.get(rel_dir, [])
@@ -238,8 +258,8 @@ class ImageIndex:
             l.log("could not save image index: {}".format(error))
 
     def build(self) -> None:
-        """List the whole tree, names only, and save. Dates are read later by
-        a refresh."""
+        """List the IMAGE_FOLDERS trees, names only, and save. Dates are read
+        later by a refresh."""
         plan = plan_refresh(self.root, {}, {}, full=True)
         if plan is None:
             return

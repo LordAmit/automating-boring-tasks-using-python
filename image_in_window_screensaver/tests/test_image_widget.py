@@ -13,6 +13,7 @@ sys.argv = ["image_viewer", "--path", "/tmp"]
 
 import argument_handler as argh
 import image_index_cache as iic
+import image_trash
 import image_widget
 from image_widget import ImageWidget
 
@@ -187,7 +188,7 @@ class TestImageWidgetIndex(TestCase):
         self.finish_refresh(widget)
         target = widget.get_current_image_path_str()
 
-        with mock.patch.object(image_widget, "send2trash", os.remove):
+        with mock.patch.object(image_trash, "send2trash", os.remove):
             widget.image_delete()
 
         self.assertNotIn(target, widget._all_images)
@@ -195,6 +196,62 @@ class TestImageWidgetIndex(TestCase):
         paths = [entry[0] for entry in self.index().entries()]
         self.assertEqual(sorted(paths),
                          sorted(set(self.images) - {target}))
+
+    def no_trash(self):
+        """A volume without a Trash."""
+        refuse = mock.Mock(side_effect=OSError("Directory not found"))
+        return mock.patch.object(image_trash, "send2trash", refuse)
+
+    def test_delete_without_a_trash_moves_the_image_to_the_holding_folder(
+            self):
+        widget = self.new_widget()
+        self.finish_refresh(widget)
+        target = widget.get_current_image_path_str()
+        held = os.path.join(self.root, image_trash.HOLDING_FOLDER_NAME,
+                            os.path.relpath(target, self.root))
+
+        with self.no_trash():
+            self.press(widget, Qt.Key_Delete)
+
+        self.assertFalse(os.path.exists(target))
+        self.assertTrue(os.path.isfile(held))
+        self.assertNotIn(target, widget._all_images)
+        self.assertNotEqual(widget.get_current_image_path_str(), target)
+        self.assertEqual(widget._delay_toast.text(), "moved to .viewer_trash")
+        iic._indexes.clear()
+        paths = [entry[0] for entry in self.index().entries()]
+        self.assertEqual(sorted(paths),
+                         sorted(set(self.images) - {target}))
+
+    def test_held_image_stays_out_of_the_list_after_a_rescan(self):
+        widget = self.new_widget()
+        self.finish_refresh(widget)
+        target = widget.get_current_image_path_str()
+        with self.no_trash():
+            self.press(widget, Qt.Key_Delete)
+
+        self.press(widget, Qt.Key_U, "u")
+        self.finish_refresh(widget)
+
+        self.assertEqual(sorted(widget._all_images),
+                         sorted(set(self.images) - {target}))
+
+    def test_delete_that_cannot_move_the_file_keeps_the_image(self):
+        widget = self.new_widget()
+        self.finish_refresh(widget)
+        target = widget.get_current_image_path_str()
+
+        with self.no_trash(), mock.patch.object(
+                image_trash.os, "rename",
+                side_effect=OSError("Permission denied")):
+            self.press(widget, Qt.Key_Delete)
+
+        self.assertTrue(os.path.isfile(target))
+        self.assertIn(target, widget._all_images)
+        self.assertEqual(widget.get_current_image_path_str(), target)
+        self.assertIn("could not delete", widget._delay_toast.text())
+        self.assertIn(target,
+                      [entry[0] for entry in self.index().entries()])
 
     def test_image_that_is_gone_is_dropped_when_shown(self):
         widget = self.new_widget()

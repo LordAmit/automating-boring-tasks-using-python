@@ -39,7 +39,10 @@ class IndexTestCase(TestCase):
         touch(os.path.join(self.root, "portrait", "c.jpeg"))
         touch(os.path.join(self.root, "portrait", "deep", "d.bmp"))
         touch(os.path.join(self.root, "portrait", "notes.txt"))
+        # Outside landscape/ and portrait/: never indexed.
         touch(os.path.join(self.root, "top.jpg"))
+        touch(os.path.join(self.root, "other", "e.jpg"))
+        touch(os.path.join(self.root, ".viewer_trash", "landscape", "f.jpg"))
         self._cache_dir = iic.cache_dir
         iic.cache_dir = os.path.join(self.base, "cache")
         iic._indexes.clear()
@@ -62,12 +65,12 @@ class TestBuildAndLoad(IndexTestCase):
         self.assertEqual(
             sorted(index.images),
             ["landscape/a.jpg", "landscape/b.png", "portrait/c.jpeg",
-             "portrait/deep/d.bmp", "top.jpg"])
+             "portrait/deep/d.bmp"])
         self.assertEqual(
             sorted(index.folders),
             ["", "landscape", "portrait", "portrait/deep"])
         self.assertTrue(os.path.isfile(iic.cache_file_for(self.root)))
-        self.assertEqual(index.missing_dates(), 5)
+        self.assertEqual(index.missing_dates(), 4)
 
     def test_cache_file_is_outside_the_image_folder(self):
         cache_file = iic.cache_file_for(self.root)
@@ -79,7 +82,7 @@ class TestBuildAndLoad(IndexTestCase):
         with mock.patch.object(iic.os, "scandir",
                                side_effect=AssertionError("listed")):
             index = self.reopen()
-        self.assertEqual(len(index.images), 5)
+        self.assertEqual(len(index.images), 4)
 
     def test_same_process_returns_the_same_object(self):
         self.assertIs(iic.get_index(self.root), iic.get_index(self.root + "/"))
@@ -88,13 +91,13 @@ class TestBuildAndLoad(IndexTestCase):
         iic.get_index(self.root)
         with open(iic.cache_file_for(self.root), "w") as cache_file:
             cache_file.write("{ not json")
-        self.assertEqual(len(self.reopen().images), 5)
+        self.assertEqual(len(self.reopen().images), 4)
 
     def test_other_format_version_is_rebuilt(self):
         iic.get_index(self.root)
         with open(iic.cache_file_for(self.root), "w") as cache_file:
             json.dump({"version": 0, "folders": {}, "images": []}, cache_file)
-        self.assertEqual(len(self.reopen().images), 5)
+        self.assertEqual(len(self.reopen().images), 4)
 
     def test_entries_filter_by_prefix_and_return_absolute_paths(self):
         index = iic.get_index(self.root + "/")
@@ -153,6 +156,30 @@ class TestRefresh(IndexTestCase):
         self.assertEqual(index.missing_dates(), 0)
         self.assertIn("portrait/new.jpg", self.reopen().images)
 
+    def test_images_outside_the_two_folders_leave_an_older_index(self):
+        index = iic.get_index(self.root)
+        drain(index)
+        index.images["top.jpg"] = (1.0, 1)
+        index.images["other/e.jpg"] = (1.0, 1)
+        index.folders["other"] = os.stat(
+            os.path.join(self.root, "other")).st_mtime
+
+        self.assertEqual(drain(index), ["structure", "done"])
+        self.assertEqual(
+            sorted(index.images),
+            ["landscape/a.jpg", "landscape/b.png", "portrait/c.jpeg",
+             "portrait/deep/d.bmp"])
+        self.assertNotIn("other", index.folders)
+
+    def test_root_without_the_two_folders_gives_an_empty_index(self):
+        shutil.rmtree(os.path.join(self.root, "landscape"))
+        shutil.rmtree(os.path.join(self.root, "portrait"))
+
+        index = iic.get_index(self.root)
+
+        self.assertEqual(index.images, {})
+        self.assertEqual(sorted(index.folders), [""])
+
     def test_removed_file_and_removed_folder_leave_the_index(self):
         index = iic.get_index(self.root)
         drain(index)
@@ -163,7 +190,7 @@ class TestRefresh(IndexTestCase):
 
         self.assertEqual(drain(index), ["structure", "done"])
         self.assertEqual(sorted(index.images),
-                         ["landscape/b.png", "portrait/c.jpeg", "top.jpg"])
+                         ["landscape/b.png", "portrait/c.jpeg"])
         self.assertNotIn("portrait/deep", index.folders)
 
     def test_new_subfolder_is_listed(self):
@@ -209,10 +236,10 @@ class TestRefresh(IndexTestCase):
         with mock.patch.object(iic, "DATE_CHUNK", 2):
             messages = iic.start_refresh(index)
             index.apply(messages.get(timeout=10))   # first chunk only
-        self.assertEqual(index.missing_dates(), 3)
+        self.assertEqual(index.missing_dates(), 2)
 
         reopened = self.reopen()
-        self.assertEqual(reopened.missing_dates(), 3)
+        self.assertEqual(reopened.missing_dates(), 2)
         drain(reopened)
         self.assertEqual(reopened.missing_dates(), 0)
 

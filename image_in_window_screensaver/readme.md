@@ -26,7 +26,7 @@ For example:
 /Users/amitseal/git/automating-boring-tasks-using-python/image_in_window_screensaver/venv/bin/python /Users/amitseal/git/automating-boring-tasks-using-python/image_in_window_screensaver/main_window.py --path /Users/amitseal/Pictures/somerandomfolder/
 ```
 
-So, it is assumed that `somerandomfolder` will contain two directories, landscape and portrait. These directories will include images which are landscape and portrait aligned, respectively. I use [this](https://github.com/LordAmit/automating-boring-tasks-using-python/tree/master/image_sort_landscape_portrait/src) for automatic sorting of images.
+So, it is assumed that `somerandomfolder` will contain two directories, landscape and portrait. Only these two directories, and the folders inside them, are read; files directly in `somerandomfolder` and its other folders are left alone. These directories will include images which are landscape and portrait aligned, respectively. I use [this](https://github.com/LordAmit/automating-boring-tasks-using-python/tree/master/image_sort_landscape_portrait/src) for automatic sorting of images.
 
 So, that's the only step of setup. The acceptable image formats are bmp, png and jpg/jpeg. It is assumed that the image files are with proper extensions. This program will crawl through the folders, will create a list in memory that contains images. The list is also saved as an index file in your temp folder, so the next start does not crawl the folders again (see Image index below). You can perform other actions by using keyboard. For example, pressing `p` will toggle slideshow (in current window mode).
 
@@ -37,7 +37,7 @@ So, that's the only step of setup. The acceptable image formats are bmp, png and
 - `Right` or `Space` or `n` = Next image
 - `<` or `shift+,` = Previous 10th image
 - `>` or `shift+.` = Next 10th image
-- `Delete` = Send Current Image to Trash
+- `Delete` = Send Current Image to Trash (see Deleted images below)
   
 - `f` = Toggle Full screen mode
 - `v` = View image in File browser
@@ -85,6 +85,15 @@ If the folder given by `--path` cannot be reached at start, the viewer shows a d
 - `Quit` closes the viewer.
 
 Without `--mount_url` the dialog has `Quit` only.
+
+## Deleted images
+
+`Delete` sends the current image to the system Trash. A network share usually has no Trash. On such a volume the image is moved to a `.viewer_trash` folder inside your `--path` folder instead, next to `landscape` and `portrait`, and a `moved to .viewer_trash` message is shown. Example with `--path /Volumes/share/x/`: `/Volumes/share/x/landscape/a.jpg` goes to `/Volumes/share/x/.viewer_trash/landscape/a.jpg`.
+
+- Nothing is removed for good. To get an image back, move it out of `.viewer_trash` to where it was.
+- The viewer never empties `.viewer_trash`. Remove its contents yourself when you want the space back.
+- The folder name starts with a dot, so Finder hides it. Press `Cmd+Shift+.` in Finder to see it.
+- On a MacBook keyboard the key labelled `delete` is `Backspace` (previous image). `Delete` is `fn+delete`.
 
 ## Image index
 
